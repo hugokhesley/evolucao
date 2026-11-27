@@ -6,4 +6,5 @@ alter table public.sessoes_pedal
   add column if not exists vel_media_kmh numeric(5,1),
   add column if not exists carga_media   numeric(3,1),
   add column if not exists pontos        integer,
-  add column if not exists rota          text;
+  add column if not exists rota          text,
+  add column if not exists esforco       smallint;

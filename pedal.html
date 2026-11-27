@@ -137,6 +137,26 @@ th{color:var(--mut);font-weight:500;font-size:11px}
 .sum{max-width:520px;width:100%;text-align:center}
 .sum h2{margin:0 0 4px;font-size:28px}
 .sumGrid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin:18px 0}
+.habit{display:grid;grid-template-columns:auto 1fr auto;gap:22px;align-items:center;margin-bottom:16px;padding:14px 20px}
+@media(max-width:900px){.habit{grid-template-columns:1fr}}
+.week{display:flex;gap:6px}
+.day{width:44px;text-align:center;cursor:pointer;font-size:11px;color:var(--mut);background:none;border:0;font-family:inherit;padding:0}
+.day i{display:grid;place-items:center;width:38px;height:38px;border-radius:50%;margin:0 auto 4px;border:2px dashed transparent;background:#1a202b;font-style:normal;font-size:14px;font-weight:700;color:var(--mut)}
+.day.plan i{border-color:#4a5874}
+.day.done i{background:var(--green);color:#03160b;border:2px solid var(--green)}
+.day.today{color:var(--txt);font-weight:700}
+.day.today i{box-shadow:0 0 0 3px #ffffff40}
+.hMsg b{display:block;font-size:18px;letter-spacing:-.2px} .hMsg span{font-size:13px;color:var(--mut)}
+.hStats{display:flex;gap:22px}
+.hStats div{text-align:center} .hStats b{display:block;font-size:22px;font-weight:800;font-variant-numeric:tabular-nums} .hStats span{font-size:11px;color:var(--mut)}
+.lvl{height:5px;background:#232a37;border-radius:3px;margin:4px auto 0;overflow:hidden;width:64px} .lvl i{display:block;height:100%;background:var(--purple)}
+.badges{display:flex;flex-direction:column;gap:6px;margin:0 0 14px}
+.badge{background:color-mix(in srgb,var(--orange) 14%,var(--panel));border:1px solid color-mix(in srgb,var(--orange) 40%,transparent);border-radius:12px;padding:9px 12px;font-size:14px;font-weight:600}
+.rate{display:flex;gap:8px;justify-content:center;margin:8px 0 6px;flex-wrap:wrap}
+.rate button{background:var(--panel);border:1px solid var(--line);color:var(--txt);border-radius:12px;padding:10px 14px;font-size:14px;font-weight:600;cursor:pointer;font-family:inherit}
+.rate button.on{border-color:var(--green);background:color-mix(in srgb,var(--green) 14%,var(--panel))}
+.cf{position:fixed;top:-20px;width:8px;height:14px;border-radius:2px;z-index:10;animation:fall linear forwards;pointer-events:none}
+@keyframes fall{to{transform:translateY(112vh) rotate(720deg)}}
 .hide{display:none!important}
 </style>
 </head>
@@ -151,6 +171,12 @@ th{color:var(--mut);font-weight:500;font-size:11px}
       <button class="iconbtn" id="btnFull" title="Tela cheia">⛶</button>
     </div>
   </header>
+
+  <div class="card habit">
+    <div class="week" id="week"></div>
+    <div class="hMsg"><b id="hTitle"></b><span id="hSub"></span></div>
+    <div class="hStats" id="hStats"></div>
+  </div>
 
   <div class="grid">
     <div class="card">
@@ -233,7 +259,7 @@ th{color:var(--mut);font-weight:500;font-size:11px}
       <h3>ÚLTIMAS SESSÕES</h3>
       <table><thead><tr><th>Data</th><th>Atividade</th><th>Tempo</th><th>Km</th><th>Pts</th></tr></thead>
         <tbody id="hist"><tr><td colspan="5" style="color:var(--mut)">Entre com o Google para ver.</td></tr></tbody></table>
-      <div class="hint">Velocidade e distância são estimadas pela cadência e pela carga marcada. As pistas são desenhos, não mapas reais. Atalhos: 1–8 trocam a carga, espaço inicia ou pausa. <a href="#" id="demo">Testar sem sensor</a></div>
+      <div class="hint">Velocidade e distância são estimadas pela cadência e pela carga marcada. As pistas são desenhos, não mapas reais. O treino começa sozinho quando você pedala por alguns segundos. Toque nos dias da semana para marcar seus dias de pedal. Atalhos: 1–8 trocam a carga, espaço inicia ou pausa. <a href="#" id="demo">Testar sem sensor</a></div>
     </div>
   </div>
 </div>
@@ -249,8 +275,12 @@ th{color:var(--mut);font-weight:500;font-size:11px}
       <div class="m"><b id="sumRpm">0</b><span>rpm médio</span></div>
       <div class="m"><b id="sumPts">0</b><span>pontos</span></div>
     </div>
+    <div class="badges" id="sumBadges"></div>
+    <div class="hint" style="margin:0">Como foi o esforço?</div>
+    <div class="rate" id="rate"><button data-e="1">😌 Leve</button><button data-e="2">🙂 Na medida</button><button data-e="3">🥵 Puxado</button></div>
+    <div class="msg" id="sumTip" style="margin-top:0"></div>
     <div class="msg" id="sumMsg"></div>
-    <button class="btn pri" onclick="document.getElementById('overlay').classList.remove('show')">Fechar</button>
+    <button class="btn pri" id="sumClose">Fechar</button>
   </div>
 </div>
 
@@ -292,6 +322,7 @@ const PLANO=[
   {n:'Desafio 35',    segs:[W(5),R(10),...rep(4,T(60),L(60)),R(8,4,78,88),C(4)]},
 ];
 const ATIVIDADES=[
+  {id:'mini',ic:'🌤️',nome:'Só 5 min',desc:'O mínimo que já conta',segs:[S('Leve',90,60,72,1,'leve'),R(2.5,2,68,80,'Ritmo gostoso'),S('Solta',60,58,70,1,'solta')]},
   {id:'livre',ic:'🚲',nome:'Pedal livre',desc:'Só a meta de tempo',livre:true},
   {id:'random',ic:'🎲',nome:'Aleatório',desc:'Treino sorteado',random:true},
   {id:'pausa',ic:'☕',nome:'Pausa ativa',desc:'8 min entre tarefas',segs:[S('Leve',120,65,75,2,'leve'),R(4),S('Solta',120,60,70,1,'solta')]},
@@ -333,6 +364,9 @@ let activeSec=0,zoneSec=0,rpmSum=0,rpmMax=0,revs=0,dist=0,cargaSum=0,samples=[];
 let streak=0,bestStreak=0,grace=0,level=1,points=0;
 let rota=ROTAS[0],mapLen=0,lastLeg=0;
 let planDone=new Set(),planView=0;
+let hist=[],pend=[],aguardando=false,enviando=false,armed=true,autoCnt=0,dias=new Set([0,2,4]);   // dias: 0=seg … 6=dom
+try{ pend=JSON.parse(localStorage.getItem('pedal_pend')||'[]'); }catch(e){}
+try{ const d=JSON.parse(localStorage.getItem('pedal_dias')||'null'); if(d) dias=new Set(d); }catch(e){}
 try{ JSON.parse(localStorage.getItem('pedal_plano')||'[]').forEach(i=>planDone.add(i)); }catch(e){}
 try{ const r=ROTAS.find(x=>x.id===localStorage.getItem('pedal_rota')); if(r) rota=r; }catch(e){}
 
@@ -445,8 +479,8 @@ async function initAuth(){
   sb.auth.onAuthStateChange((_e,s)=>{user=s?.user||null;renderUser();});
 }
 function renderUser(){
-  if(user){ $('userBox').innerHTML=`${user.email} · <a href="#" id="logout">sair</a>`; $('logout').onclick=e=>{e.preventDefault();sb.auth.signOut();}; flushPending(); loadHist(); loadPlano(); }
-  else{ $('userBox').innerHTML=`<a href="#" id="login">Entrar com Google</a>`; $('login').onclick=e=>{e.preventDefault();sb.auth.signInWithOAuth({provider:'google',options:{redirectTo:location.href.split('#')[0]}});}; }
+  if(user){ $('userBox').innerHTML=`${user.email} · <a href="#" id="logout">sair</a>`; $('logout').onclick=e=>{e.preventDefault();sb.auth.signOut();}; flushPending().then(r=>{if(r.ok) msg(`Enviei ${r.ok} sessão(ões) que estavam guardadas.`);}); loadHist(); }
+  else{ hist=[]; renderHabit(); $('userBox').innerHTML=`<a href="#" id="login">Entrar com Google</a>`; $('login').onclick=e=>{e.preventDefault();sb.auth.signInWithOAuth({provider:'google',options:{redirectTo:location.href.split('#')[0]}});}; }
 }
 
 // ================= BLUETOOTH (cadência) =================
@@ -523,7 +557,7 @@ function checkSeg(){
   if(idx>=segs.length){
     segIdx=segs.length; segs.push(S(act.livre?'Meta batida! Segue livre':'Treino concluído! Extra livre',36000,70,90,carga,'livre'));
     setZone('livre'); beep(880,.15); setTimeout(()=>beep(1175,.3),180);
-    speak(act.livre?'Meta batida! Pode seguir ou finalizar.':'Treino concluído! Pode finalizar ou seguir livre.'); return;
+    speak(act.livre?'Meta batida! Pode seguir ou finalizar.':act.id==='mini'?'Cinco minutos feitos, isso já conta. Se quiser, segue mais um pouco.':'Treino concluído! Pode finalizar ou seguir livre.'); return;
   }
   const[,end]=segBounds(idx), left=end-activeSec;
   if(idx!==segIdx){ segIdx=idx; const s=segs[idx]; setZone(s.tipo); renderCargas();
@@ -545,50 +579,106 @@ async function finish(){
     origem:demoTimer?'simulacao':'ergometrica',amostras:samples,atividade:act.nome,distancia_km:+dist.toFixed(3),
     vel_media_kmh:+(dist/(activeSec/3600)).toFixed(1),carga_media:+(cargaSum/activeSec).toFixed(1),pontos:points,rota:rota.nome};
   if(act.planIdx!=null&&activeSec>=planned*0.8){ planDone.add(act.planIdx); try{localStorage.setItem('pedal_plano',JSON.stringify([...planDone]));}catch(e){} }
-  speak('Sessão finalizada. Boa!');
+  armed=false; $('sumTip').textContent=''; document.querySelectorAll('#rate button').forEach(b=>b.classList.remove('on'));
+  const bs=rec&&rec.origem!=='simulacao'?conquistas(rec):[];
+  $('sumBadges').innerHTML=bs.map(t=>`<div class="badge">${t}</div>`).join(''); if(bs.length) confete();
+  speak(bs.length?'Sessão finalizada. '+bs[0].replace(/^\S+ /,''):'Sessão finalizada. Boa!');
   if(act.id==='plano') selectPlano(planDone.has(act.planIdx)?proxPlano():act.planIdx); else selectAct(act);
   if(!rec){ $('sumMsg').textContent='Sessão muito curta (menos de 30 s), não salvei.'; return; }
-  await save(rec);
+  pend.push(rec); persistPend(); aguardando=true; $('sumMsg').textContent=''; setTimeout(enviar,20000);   // espera a nota de esforço
 }
 
 // ================= SUPABASE =================
-const NOVAS=[[],['pontos','rota'],['pontos','rota','atividade','distancia_km','vel_media_kmh','carga_media']];
+const NOVAS=[[],['esforco'],['esforco','pontos','rota'],['esforco','pontos','rota','atividade','distancia_km','vel_media_kmh','carga_media']];
 async function insertSmart(rec){   // se a tabela ainda não tem as colunas novas, salva sem elas
   let error=null;
   for(const tira of NOVAS){ const r={...rec}; tira.forEach(k=>delete r[k]);
     ({error}=await sb.from('sessoes_pedal').insert(r));
-    if(!error) return {parcial:tira.length>0}; if(!/column|schema/i.test(error.message)) break; }
+    if(!error) return {parcial:tira.length>1}; if(!/column|schema/i.test(error.message)) break; }
   return {error};
 }
-async function save(rec){
-  if(!user){queue(rec); $('sumMsg').textContent='Guardada no navegador. Entre com o Google que eu envio.'; return;}
-  const r=await insertSmart(rec);
-  if(r.error){queue(rec); $('sumMsg').textContent='Não salvou ('+r.error.message+'). Guardei aqui e tento de novo.';}
-  else{$('sumMsg').textContent=r.parcial?'✅ Salva, mas sem todos os dados: falta rodar o SQL de atualização no Supabase.':'✅ Salva no evolução.'; loadHist();}
+function persistPend(){try{localStorage.setItem('pedal_pend',JSON.stringify(pend));}catch(e){}}
+async function enviar(){
+  if(!aguardando) return; aguardando=false;
+  if(!user){ $('sumMsg').textContent='Guardada neste navegador. Entre com o Google que eu envio.'; return; }
+  const r=await flushPending();
+  $('sumMsg').textContent=r.falhou?'Não salvou agora ('+r.erro+'). Guardei aqui e tento de novo.':r.parcial?'✅ Salva, mas sem todos os dados: falta rodar o SQL de atualização no Supabase.':'✅ Salva no evolução.';
 }
-function queue(r){try{const q=JSON.parse(localStorage.getItem('pedal_pend')||'[]');q.push(r);localStorage.setItem('pedal_pend',JSON.stringify(q));}catch(e){}}
 async function flushPending(){
-  let q=[];try{q=JSON.parse(localStorage.getItem('pedal_pend')||'[]');}catch(e){return;}
-  if(!q.length) return; const resta=[];
-  for(const r of q){ if((await insertSmart(r)).error) resta.push(r); }
-  try{ resta.length?localStorage.setItem('pedal_pend',JSON.stringify(resta)):localStorage.removeItem('pedal_pend'); }catch(e){}
-  if(resta.length<q.length){ msg(`Enviei ${q.length-resta.length} sessão(ões) pendente(s).`); loadHist(); }
+  const out={ok:0,falhou:0,parcial:false,erro:''}; if(!pend.length||enviando) return out; enviando=true;
+  const fila=pend.slice(), resta=[];
+  for(const r of fila){ const x=await insertSmart(r); if(x.error){resta.push(r);out.falhou++;out.erro=x.error.message;} else{out.ok++;out.parcial=out.parcial||x.parcial;} }
+  pend=resta.concat(pend.slice(fila.length)); persistPend(); enviando=false;
+  if(out.ok) loadHist(); return out;
 }
 async function loadHist(){
-  const{data,error}=await sb.from('sessoes_pedal').select('*').order('inicio',{ascending:false}).limit(6);
+  const base='inicio,duracao_ativa_seg,rpm_medio,tempo_zona_seg,meta_min,origem';
+  let{data,error}=await sb.from('sessoes_pedal').select(base+',atividade,distancia_km,pontos').order('inicio',{ascending:false}).limit(500);
+  if(error) ({data,error}=await sb.from('sessoes_pedal').select(base).order('inicio',{ascending:false}).limit(500));
   const tb=$('hist');
   if(error){tb.innerHTML=`<tr><td colspan="5" style="color:var(--red)">${error.message}</td></tr>`;return;}
-  if(!data.length){tb.innerHTML='<tr><td colspan="5" style="color:var(--mut)">Nenhuma sessão ainda.</td></tr>';return;}
-  tb.innerHTML=data.map(s=>{const d=new Date(s.inicio);
-    return`<tr><td>${d.toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'})} ${d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}</td>
-    <td>${s.atividade||'Pedal'}</td><td>${fmt(s.duracao_ativa_seg)}</td><td>${s.distancia_km!=null?(+s.distancia_km).toFixed(1):'—'}</td><td>${s.pontos!=null?s.pontos:'—'}</td></tr>`;}).join('');
-}
-async function loadPlano(){   // marca como feitos os treinos do plano já salvos (80% ou mais do tempo)
-  const{data,error}=await sb.from('sessoes_pedal').select('atividade,duracao_ativa_seg,meta_min').like('atividade','Plano %');
-  if(error||!data) return;
-  data.forEach(s=>{const m=/^Plano (\d+)\//.exec(s.atividade||''); if(m&&s.duracao_ativa_seg>=s.meta_min*60*0.8) planDone.add(+m[1]-1);});
+  hist=data.filter(s=>s.origem!=='simulacao');
+  hist.forEach(s=>{const m=/^Plano (\d+)\//.exec(s.atividade||''); if(m&&s.duracao_ativa_seg>=s.meta_min*60*0.8) planDone.add(+m[1]-1);});
   if(!running){ if(act?.id==='plano') selectPlano(proxPlano()); else { planView=proxPlano(); renderPick(); } }
+  renderHabit();
+  if(!data.length){tb.innerHTML='<tr><td colspan="5" style="color:var(--mut)">Nenhuma sessão ainda.</td></tr>';return;}
+  tb.innerHTML=data.slice(0,6).map(s=>{const d=new Date(s.inicio);
+    return`<tr><td>${d.toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'})} ${d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}</td>
+    <td>${s.atividade||'Pedal'}${s.origem==='simulacao'?' (teste)':''}</td><td>${fmt(s.duracao_ativa_seg)}</td><td>${s.distancia_km!=null?(+s.distancia_km).toFixed(1):'—'}</td><td>${s.pontos!=null?s.pontos:'—'}</td></tr>`;}).join('');
 }
+
+// ================= ROTINA (hábito) =================
+const dayKey=d=>{const x=new Date(d);return x.getFullYear()+'-'+(x.getMonth()+1)+'-'+x.getDate();};
+const monday=d=>{const x=new Date(d);x.setHours(0,0,0,0);x.setDate(x.getDate()-((x.getDay()+6)%7));return x;};
+const ptsDe=s=>s.pontos!=null?s.pontos:(s.tempo_zona_seg||0);
+function stats(){
+  const m0=monday(new Date()), porSem={}; let totPts=0;
+  hist.forEach(s=>{const d=new Date(s.inicio),w=monday(d).getTime(); (porSem[w]=porSem[w]||new Set()).add(dayKey(d)); totPts+=ptsDe(s);});
+  const meta=Math.max(1,dias.size), semana=porSem[m0.getTime()]||new Set();
+  let seq=semana.size>=meta?1:0; const w=new Date(m0);          // semanas seguidas com a meta batida
+  for(let i=0;i<520;i++){ w.setDate(w.getDate()-7); if((porSem[w.getTime()]?.size||0)>=meta) seq++; else break; }
+  const minSem=hist.filter(s=>new Date(s.inicio)>=m0).reduce((a,s)=>a+s.duracao_ativa_seg,0)/60;
+  const nivel=Math.floor(Math.sqrt(totPts/300))+1, b0=300*(nivel-1)**2, b1=300*nivel**2;
+  return{semana,meta,seq,minSem,nivel,prog:(totPts-b0)/(b1-b0),total:hist.length};
+}
+function renderHabit(){
+  const st=stats(), hoje=new Date(), m0=monday(hoje), iHoje=(hoje.getDay()+6)%7, feitoHoje=st.semana.has(dayKey(hoje));
+  $('week').innerHTML=['seg','ter','qua','qui','sex','sáb','dom'].map((n,i)=>{const d=new Date(m0);d.setDate(d.getDate()+i);const ok=st.semana.has(dayKey(d));
+    return `<button class="day ${dias.has(i)?'plan':''} ${ok?'done':''} ${i===iHoje?'today':''}" data-i="${i}" title="Marcar ou desmarcar como dia de pedal"><i>${ok?'✓':d.getDate()}</i>${n}</button>`;}).join('');
+  document.querySelectorAll('.day').forEach(b=>b.onclick=()=>{const i=+b.dataset.i; dias.has(i)?dias.delete(i):dias.add(i);
+    try{localStorage.setItem('pedal_dias',JSON.stringify([...dias]));}catch(e){} renderHabit();});
+  const falta=Math.max(0,st.meta-st.semana.size), ult=hist[0]?Math.floor((Date.now()-new Date(hist[0].inicio))/864e5):null;
+  let t,sub;
+  if(!user){ t='Entre com o Google para acompanhar sua rotina'; sub='Semana, sequência e nível ficam salvos no evolução.'; }
+  else if(!st.total){ t='O primeiro pedal é o mais difícil'; sub='Comece pelo "Só 5 min". Aparecer já é a vitória de hoje.'; }
+  else if(feitoHoje){ t='Feito hoje ✓'; sub=falta?`Falta${falta>1?'m':''} ${falta} pedal${falta>1?'is':''} para a meta da semana.`:'Meta da semana batida. Você está virando alguém que pedala.'; }
+  else if(ult>=4){ t='Bom te ver de volta'; sub='Recomeçar faz parte do processo. Hoje, só 5 minutos já contam.'; }
+  else if(dias.has(iHoje)){ t='Hoje é dia de pedal'; sub=falta?`Falta${falta>1?'m':''} ${falta} para a meta da semana. Não precisa ser perfeito, só aparecer.`:'A meta da semana já está batida. O de hoje é bônus.'; }
+  else{ t='Dia livre'; sub='Se der vontade, o "Só 5 min" ou uma Pausa ativa mantêm o embalo.'; }
+  $('hTitle').textContent=t; $('hSub').textContent=sub;
+  $('hStats').innerHTML=`<div><b>${st.semana.size}/${st.meta}</b><span>pedais na semana</span></div><div><b>${Math.round(st.minSem)}</b><span>min na semana</span></div>
+    <div><b>${st.seq}🔥</b><span>semana${st.seq===1?'':'s'} seguida${st.seq===1?'':'s'}</span></div><div><b>Nv ${st.nivel}</b><div class="lvl"><i style="width:${Math.round(st.prog*100)}%"></i></div></div>`;
+}
+function conquistas(rec){
+  const b=[], max=k=>hist.reduce((a,s)=>Math.max(a,+s[k]||0),0), st=stats();
+  if(!hist.length) b.push('🎉 Primeiro pedal registrado. O mais difícil já foi.');
+  else{
+    if(rec.duracao_ativa_seg>max('duracao_ativa_seg')) b.push('🏅 Recorde: seu pedal mais longo');
+    if(max('distancia_km')>0&&rec.distancia_km>max('distancia_km')) b.push('🏅 Recorde: maior distância');
+    if(max('pontos')>0&&rec.pontos>max('pontos')) b.push('🏅 Recorde: mais pontos');
+  }
+  if(!st.semana.has(dayKey(new Date()))&&st.semana.size+1===st.meta) b.push('🔥 Meta da semana batida!');
+  if([5,10,25,50,100].includes(hist.length+1)) b.push(`⭐ ${hist.length+1} pedais no total`);
+  if(act.planIdx!=null&&planDone.has(act.planIdx)&&act.planIdx%3===2) b.push(`📈 Semana ${Math.floor(act.planIdx/3)+1} do plano concluída`);
+  return b;
+}
+function confete(){ const c=['#4c8dff','#2fe08a','#ffa53d','#ff5a5f','#a77bff'];
+  for(let i=0;i<70;i++){const e=document.createElement('i');e.className='cf';e.style.cssText=`left:${Math.random()*100}vw;background:${pick(c)};animation-duration:${1.8+Math.random()*1.8}s;animation-delay:${Math.random()*.6}s`;document.body.appendChild(e);setTimeout(()=>e.remove(),4600);} }
+const DICA={1:'Ótimo sinal. No próximo, pode subir um nível de carga.',2:'Perfeito. É nesse ponto que o hábito se constrói.',3:'Normal no começo. No próximo, uma carga a menos ou o "Só 5 min". Constância vale mais que intensidade.'};
+document.querySelectorAll('#rate button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('#rate button').forEach(x=>x.classList.toggle('on',x===b)); $('sumTip').textContent=DICA[b.dataset.e];
+  if(aguardando&&pend.length){ pend[pend.length-1].esforco=+b.dataset.e; persistPend(); enviar(); } });
+$('sumClose').onclick=()=>{ $('overlay').classList.remove('show'); enviar(); };
 
 // ================= TELA =================
 const speedKmh=()=>rpm*relacao(carga)*RODA_M*60/1000;
@@ -649,8 +739,17 @@ $('demo').onclick=e=>{
     r++; t=(t+Math.round(60/target*1024))&0xFFFF; handleCrank(r&0xFFFF,t); },650);
 };
 
+// começa sozinho quando detecta o pedal girando (menos atrito para começar)
+setInterval(()=>{
+  if(!running&&rpm&&Date.now()-lastRevAt>2500){rpm=0;renderLive();}
+  if(rpm===0) armed=true;
+  const pronto=!running&&armed&&!$('overlay').classList.contains('show')&&(device?.gatt?.connected||demoTimer)&&rpm>=40;
+  autoCnt=pronto?autoCnt+1:0;
+  if(autoCnt>=4){ autoCnt=0; startOrResume(); msg('Começou sozinho ao detectar o pedal. O tempo só corre enquanto você gira.'); }
+},1000);
+
 function msg(t){$('msg').textContent=t;}
-setZone('livre'); renderCargas(); renderRotas(); renderMap(); selectPlano(proxPlano()); initAuth();
+setZone('livre'); renderCargas(); renderRotas(); renderMap(); selectPlano(proxPlano()); renderHabit(); initAuth();
 </script>
 </body>
 </html>
