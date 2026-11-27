@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pedal ao vivo</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+  :root{
+    --bg:#0e1014; --card:#171a21; --line:#262b35; --txt:#e9ecf1; --mut:#8b93a3;
+    --ok:#3ddc84; --warn:#ffa94d; --hi:#ff6b6b; --acc:#5b9cff;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+  .wrap{max-width:1100px;margin:0 auto;padding:20px 16px 40px}
+  header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:18px}
+  h1{font-size:20px;margin:0;font-weight:700}
+  .status{font-size:13px;color:var(--mut);display:flex;align-items:center;gap:8px}
+  .dot{width:10px;height:10px;border-radius:50%;background:#555}
+  .dot.on{background:var(--ok);box-shadow:0 0 8px var(--ok)}
+  .user{font-size:13px;color:var(--mut)}
+  button{background:var(--card);color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:10px 16px;font-size:15px;cursor:pointer;font-weight:600}
+  button:hover{border-color:var(--acc)}
+  button.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+  button.go{background:var(--ok);border-color:var(--ok);color:#0b1a10}
+  button.stop{background:var(--hi);border-color:var(--hi);color:#fff}
+  button:disabled{opacity:.4;cursor:not-allowed}
+  .grid{display:grid;grid-template-columns:1.4fr 1fr;gap:16px}
+  @media(max-width:800px){.grid{grid-template-columns:1fr}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px}
+  .rpm{font-size:clamp(90px,16vw,190px);font-weight:800;line-height:1;text-align:center;font-variant-numeric:tabular-nums;color:var(--mut);transition:color .3s}
+  .rpm.ok{color:var(--ok)} .rpm.low{color:var(--warn)} .rpm.high{color:var(--hi)}
+  .rpmlbl{text-align:center;color:var(--mut);font-size:14px;margin-top:4px;letter-spacing:2px}
+  .timer{font-size:clamp(48px,8vw,84px);font-weight:700;text-align:center;font-variant-numeric:tabular-nums;margin-top:14px}
+  .bar{height:14px;background:#222733;border-radius:8px;overflow:hidden;margin-top:12px}
+  .bar>div{height:100%;width:0;background:linear-gradient(90deg,var(--acc),var(--ok));transition:width .5s}
+  .barlbl{display:flex;justify-content:space-between;font-size:13px;color:var(--mut);margin-top:6px}
+  .stats{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .stat{background:#12151b;border:1px solid var(--line);border-radius:12px;padding:12px}
+  .stat b{display:block;font-size:28px;font-variant-numeric:tabular-nums}
+  .stat span{font-size:12px;color:var(--mut)}
+  .controls{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:16px}
+  .meta{display:flex;align-items:center;gap:8px;justify-content:center;margin-top:12px;font-size:14px;color:var(--mut)}
+  .meta select{background:#12151b;color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:6px}
+  canvas{width:100%;height:120px;display:block;margin-top:14px}
+  h2{font-size:15px;margin:0 0 10px;color:var(--mut);font-weight:600}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  td,th{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left}
+  th{color:var(--mut);font-weight:500;font-size:12px}
+  .msg{font-size:13px;color:var(--mut);text-align:center;margin-top:10px;min-height:18px}
+  .hint{font-size:12px;color:var(--mut);margin-top:10px;line-height:1.5}
+  a{color:var(--acc)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>🚴 Pedal ao vivo</h1>
+    <div class="status"><span class="dot" id="dot"></span><span id="sensorTxt">Sensor desconectado</span></div>
+    <div class="user" id="userBox">…</div>
+  </header>
+
+  <div class="grid">
+    <div class="card">
+      <div class="rpm" id="rpm">0</div>
+      <div class="rpmlbl">RPM · alvo 70–90</div>
+      <div class="timer" id="timer">00:00</div>
+      <div class="bar"><div id="barFill"></div></div>
+      <div class="barlbl"><span id="barTxt">0% da meta</span><span id="metaTxt">meta 20 min</span></div>
+      <canvas id="chart" width="900" height="120"></canvas>
+      <div class="meta">
+        Meta da sessão:
+        <select id="meta">
+          <option>10</option><option>15</option><option selected>20</option>
+          <option>25</option><option>30</option><option>40</option><option>45</option><option>60</option>
+        </select> min
+      </div>
+      <div class="controls">
+        <button class="pri" id="btnConnect">Conectar sensor</button>
+        <button class="go" id="btnStart" disabled>Iniciar</button>
+        <button id="btnPause" disabled>Pausar</button>
+        <button class="stop" id="btnStop" disabled>Finalizar e salvar</button>
+      </div>
+      <div class="msg" id="msg"></div>
+    </div>
+
+    <div>
+      <div class="card stats">
+        <div class="stat"><b id="sAvg">0</b><span>RPM médio</span></div>
+        <div class="stat"><b id="sMax">0</b><span>RPM máximo</span></div>
+        <div class="stat"><b id="sZone">0%</b><span>tempo na zona 70–90</span></div>
+        <div class="stat"><b id="sRevs">0</b><span>pedaladas</span></div>
+      </div>
+      <div class="card" style="margin-top:16px">
+        <h2>Últimas sessões</h2>
+        <table>
+          <thead><tr><th>Data</th><th>Tempo</th><th>RPM</th><th>Zona</th></tr></thead>
+          <tbody id="hist"><tr><td colspan="4" style="color:var(--mut)">Entre com o Google para ver.</td></tr></tbody>
+        </table>
+        <div class="hint">
+          Use no <b>Chrome</b> (o Safari não tem Web Bluetooth). Gire o pedal antes de conectar para o sensor acordar,
+          e desconecte o CYCPLUS do Apple Watch/outros apps, pois ele aceita uma conexão por vez.
+          <br><a href="#" id="demo">Testar sem sensor (simulação)</a>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ===== CONFIG SUPABASE (mesmo projeto do evolução) =====
+const SUPABASE_URL = 'https://rhrqovazjbzpaupcpvrj.supabase.co';
+const SUPABASE_ANON_KEY = 'sb_publishable_Zc7Dsudx22JpYuCNt6Ye-Q_-TdEHJgt';
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+// ===== ESTADO =====
+const $ = id => document.getElementById(id);
+let device=null, lastRevs=null, lastTime=null, lastRevAt=0;
+let rpm=0, running=false, paused=false, startedAt=null;
+let activeSec=0, zoneSec=0, rpmSum=0, rpmMax=0, revs=0, samples=[];
+let tick=null, wakeLock=null, user=null, demoTimer=null;
+
+// ===== AUTH =====
+async function initAuth(){
+  const { data:{ session } } = await sb.auth.getSession();
+  user = session?.user || null;
+  renderUser();
+  sb.auth.onAuthStateChange((_e, s)=>{ user = s?.user || null; renderUser(); });
+}
+function renderUser(){
+  const box=$('userBox');
+  if(user){
+    box.innerHTML = `${user.email} · <a href="#" id="logout">sair</a>`;
+    $('logout').onclick = e=>{e.preventDefault(); sb.auth.signOut();};
+    flushPending(); loadHist();
+  }else{
+    box.innerHTML = `<a href="#" id="login">Entrar com Google</a>`;
+    $('login').onclick = e=>{e.preventDefault();
+      sb.auth.signInWithOAuth({provider:'google', options:{redirectTo: location.href.split('#')[0]}});};
+  }
+}
+
+// ===== BLUETOOTH (Cycling Speed and Cadence 0x1816) =====
+$('btnConnect').onclick = async ()=>{
+  if(!navigator.bluetooth){ msg('Este navegador não tem Web Bluetooth. Abra no Chrome.'); return; }
+  try{
+    msg('Procurando sensor… gire o pedal.');
+    device = await navigator.bluetooth.requestDevice({ filters:[{services:['cycling_speed_and_cadence']}] });
+    device.addEventListener('gattserverdisconnected', onDisconnect);
+    const server = await device.gatt.connect();
+    const svc = await server.getPrimaryService('cycling_speed_and_cadence');
+    const ch = await svc.getCharacteristic('csc_measurement');
+    await ch.startNotifications();
+    ch.addEventListener('characteristicvaluechanged', onCSC);
+    setSensor(true, device.name || 'Sensor');
+    $('btnStart').disabled=false;
+    msg('Sensor conectado. Pode iniciar.');
+  }catch(err){ msg('Não conectou: '+err.message); }
+};
+
+function onCSC(e){
+  const v=e.target.value; const flags=v.getUint8(0); let i=1;
+  if(flags & 0x01) i+=6;                 // dados de roda (ignorados)
+  if(!(flags & 0x02)) return;            // sem dados de pedivela
+  const cRevs=v.getUint16(i,true), cTime=v.getUint16(i+2,true);
+  handleCrank(cRevs, cTime);
+}
+function handleCrank(cRevs, cTime){
+  if(lastRevs!==null){
+    const dRev=(cRevs-lastRevs)&0xFFFF;
+    const dt=((cTime-lastTime)&0xFFFF)/1024;
+    if(dRev>0 && dt>0){
+      const r=dRev/dt*60;
+      if(r<200){ rpm=Math.round(r); lastRevAt=Date.now(); if(running&&!paused) revs+=dRev; }
+    }
+  }
+  lastRevs=cRevs; lastTime=cTime; renderRpm();
+}
+function onDisconnect(){
+  setSensor(false); rpm=0; renderRpm();
+  msg('Sensor desconectou. Tentando reconectar…');
+  setTimeout(async()=>{ try{ await device.gatt.connect(); setSensor(true, device.name); msg('Reconectado.'); }catch(e){ msg('Clique em "Conectar sensor" de novo.'); } },1500);
+}
+function setSensor(on,name){ $('dot').classList.toggle('on',on); $('sensorTxt').textContent = on ? name+' conectado' : 'Sensor desconectado'; }
+
+// ===== SESSÃO =====
+$('btnStart').onclick = ()=>{
+  if(!running){ running=true; paused=false; startedAt=new Date();
+    activeSec=zoneSec=rpmSum=rpmMax=revs=0; samples=[]; }
+  else paused=false;
+  tick = tick || setInterval(onTick,1000);
+  keepAwake();
+  $('btnStart').disabled=true; $('btnPause').disabled=false; $('btnStop').disabled=false;
+  msg('Pedalando! O tempo só conta enquanto você gira.');
+};
+$('btnPause').onclick = ()=>{ paused=true; $('btnStart').disabled=false; $('btnStart').textContent='Continuar'; $('btnPause').disabled=true; msg('Pausado.'); };
+$('btnStop').onclick = finish;
+
+function onTick(){
+  if(Date.now()-lastRevAt>2500 && rpm!==0){ rpm=0; renderRpm(); }
+  if(!running||paused) return;
+  if(rpm>0){
+    activeSec++; rpmSum+=rpm; rpmMax=Math.max(rpmMax,rpm);
+    if(rpm>=70 && rpm<=90) zoneSec++;
+  }
+  if(activeSec>0 && activeSec%5===0 && rpm>0) samples.push(rpm);
+  else if((Date.now()/1000|0)%5===0 && rpm===0) samples.push(0);
+  if(samples.length>1500) samples.shift();
+  renderStats(); drawChart();
+  const meta=+$('meta').value*60;
+  if(activeSec===meta) msg('🎉 Meta batida! Pode seguir ou finalizar.');
+}
+
+async function finish(){
+  if(!running) return;
+  running=false; paused=false; clearInterval(tick); tick=null; releaseAwake();
+  $('btnStart').disabled=!device?.gatt?.connected && !demoTimer; $('btnStart').textContent='Iniciar';
+  $('btnPause').disabled=true; $('btnStop').disabled=true;
+  if(activeSec<30){ msg('Sessão muito curta (menos de 30 s), não salvei.'); return; }
+  const rec={
+    inicio:startedAt.toISOString(), fim:new Date().toISOString(),
+    duracao_ativa_seg:activeSec, rpm_medio:+(rpmSum/activeSec).toFixed(1), rpm_max:rpmMax,
+    voltas:revs, tempo_zona_seg:zoneSec, meta_min:+$('meta').value,
+    origem: demoTimer ? 'simulacao' : 'ergometrica', amostras:samples
+  };
+  await save(rec);
+}
+
+// ===== SUPABASE: salvar e histórico =====
+async function save(rec){
+  if(!user){ queue(rec); msg('Sessão guardada no navegador. Entre com o Google que eu envio.'); return; }
+  const { error } = await sb.from('sessoes_pedal').insert(rec);
+  if(error){ queue(rec); msg('Falhou ao salvar ('+error.message+'). Guardei aqui e tento de novo.'); }
+  else { msg('✅ Sessão salva no evolução.'); loadHist(); }
+}
+function queue(rec){ try{ const q=JSON.parse(localStorage.getItem('pedal_pend')||'[]'); q.push(rec); localStorage.setItem('pedal_pend',JSON.stringify(q)); }catch(e){} }
+async function flushPending(){
+  let q=[]; try{ q=JSON.parse(localStorage.getItem('pedal_pend')||'[]'); }catch(e){ return; }
+  if(!q.length) return;
+  const { error } = await sb.from('sessoes_pedal').insert(q);
+  if(!error){ try{ localStorage.removeItem('pedal_pend'); }catch(e){} msg(`Enviei ${q.length} sessão(ões) pendente(s).`); loadHist(); }
+}
+async function loadHist(){
+  const { data, error } = await sb.from('sessoes_pedal')
+    .select('inicio,duracao_ativa_seg,rpm_medio,tempo_zona_seg').order('inicio',{ascending:false}).limit(8);
+  const tb=$('hist');
+  if(error){ tb.innerHTML=`<tr><td colspan="4" style="color:var(--hi)">${error.message}</td></tr>`; return; }
+  if(!data.length){ tb.innerHTML='<tr><td colspan="4" style="color:var(--mut)">Nenhuma sessão ainda.</td></tr>'; return; }
+  tb.innerHTML=data.map(s=>{
+    const d=new Date(s.inicio);
+    const z=s.duracao_ativa_seg? Math.round(s.tempo_zona_seg/s.duracao_ativa_seg*100):0;
+    return `<tr><td>${d.toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'})} ${d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}</td>
+      <td>${fmt(s.duracao_ativa_seg)}</td><td>${Math.round(s.rpm_medio)}</td><td>${z}%</td></tr>`;}).join('');
+}
+
+// ===== RENDER =====
+function fmt(s){ const h=s/3600|0, m=(s%3600)/60|0, ss=s%60; return (h?h+':':'')+String(m).padStart(2,'0')+':'+String(ss).padStart(2,'0'); }
+function renderRpm(){
+  const el=$('rpm'); el.textContent=rpm;
+  el.className='rpm'+(rpm===0?'':rpm<70?' low':rpm<=90?' ok':' high');
+}
+function renderStats(){
+  $('timer').textContent=fmt(activeSec);
+  const meta=+$('meta').value*60, pct=Math.min(100,Math.round(activeSec/meta*100));
+  $('barFill').style.width=pct+'%'; $('barTxt').textContent=pct+'% da meta';
+  $('sAvg').textContent=activeSec?Math.round(rpmSum/activeSec):0;
+  $('sMax').textContent=rpmMax;
+  $('sZone').textContent=(activeSec?Math.round(zoneSec/activeSec*100):0)+'%';
+  $('sRevs').textContent=revs;
+}
+$('meta').onchange=()=>{ $('metaTxt').textContent='meta '+$('meta').value+' min'; renderStats(); };
+
+function drawChart(){
+  const c=$('chart'), x=c.getContext('2d'), W=c.width, H=c.height;
+  x.clearRect(0,0,W,H);
+  const y=r=>H-(Math.min(r,130)/130)*H;
+  x.fillStyle='rgba(61,220,132,.08)'; x.fillRect(0,y(90),W,y(70)-y(90));
+  if(samples.length<2) return;
+  const pts=samples.slice(-180);
+  x.strokeStyle='#5b9cff'; x.lineWidth=3; x.beginPath();
+  pts.forEach((r,i)=>{ const px=i/(pts.length-1)*W; i?x.lineTo(px,y(r)):x.moveTo(px,y(r)); });
+  x.stroke();
+}
+
+// ===== TELA ACORDADA =====
+async function keepAwake(){ try{ wakeLock=await navigator.wakeLock?.request('screen'); }catch(e){} }
+function releaseAwake(){ try{ wakeLock?.release(); }catch(e){} wakeLock=null; }
+document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible' && running && !paused) keepAwake(); });
+
+// ===== SIMULAÇÃO =====
+$('demo').onclick=e=>{
+  e.preventDefault(); if(demoTimer) return;
+  let r=0,t=0; setSensor(true,'Simulador'); $('btnStart').disabled=false; msg('Modo simulação ativo.');
+  demoTimer=setInterval(()=>{ const target=75+Math.sin(Date.now()/8000)*15;
+    const dt=60/target; r+=1; t=(t+Math.round(dt*1024))&0xFFFF; handleCrank(r&0xFFFF,t); }, 800);
+};
+
+function msg(t){ $('msg').textContent=t; }
+setInterval(()=>{ if(!running && Date.now()-lastRevAt>2500 && rpm){ rpm=0; renderRpm(); } },1000);
+initAuth();
+</script>
+</body>
+</html>
