@@ -236,6 +236,7 @@ th{color:var(--mut);font-weight:500;font-size:11px}
 
       <h3 style="margin-top:16px">CARGA NA GALLANT (gire o botão e marque aqui)</h3>
       <div class="cargas" id="cargas"></div>
+      <div class="hint"><button class="btn" id="calib" style="padding:8px 12px;font-size:13px">Calibrar cadência</button> <span id="calibTxt"></span></div>
     </div>
   </div>
 
@@ -290,7 +291,6 @@ const SUPABASE_URL='https://rhrqovazjbzpaupcpvrj.supabase.co';
 const SUPABASE_KEY='sb_publishable_Zc7Dsudx22JpYuCNt6Ye-Q_-TdEHJgt';
 const sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
 const RODA_M=2.105;                       // circunferência de uma roda 700x28
-const relacao=c=>1.6+(c-1)*0.25;           // "marcha virtual" por nível de carga
 const KMH_META=21;                         // ritmo usado para a meta do anel de distância
 const ZC={leve:'var(--blue)',ritmo:'var(--green)',forte:'var(--red)',solta:'var(--gray)',livre:'var(--purple)'};
 const $=id=>document.getElementById(id);
@@ -364,6 +364,8 @@ let activeSec=0,zoneSec=0,rpmSum=0,rpmMax=0,revs=0,dist=0,cargaSum=0,samples=[];
 let streak=0,bestStreak=0,grace=0,level=1,points=0;
 let rota=ROTAS[0],mapLen=0,lastLeg=0;
 let planDone=new Set(),planView=0;
+let fCad=1,rawRpm=0,taps=null;
+try{ const f=+localStorage.getItem('pedal_fcad'); if(f>0.2&&f<2) fCad=f; }catch(e){}
 let hist=[],pend=[],aguardando=false,enviando=false,armed=true,autoCnt=0,dias=new Set([0,2,4]);   // dias: 0=seg … 6=dom
 try{ pend=JSON.parse(localStorage.getItem('pedal_pend')||'[]'); }catch(e){}
 try{ const d=JSON.parse(localStorage.getItem('pedal_dias')||'null'); if(d) dias=new Set(d); }catch(e){}
@@ -406,8 +408,9 @@ function renderCargas(){
 function setCarga(n){ carga=n; renderCargas(); renderLive(); }
 
 // ================= VELOCÍMETRO =================
-const G={cx:200,cy:200,r:160,a0:-225,a1:45,max:45};   // escala do velocímetro em km/h
-const kmhPorRpm=()=>relacao(carga)*RODA_M*60/1000;
+const G={cx:200,cy:200,r:160,a0:-225,a1:45,max:40};   // escala do velocímetro em km/h
+// velocidade estimada: a carga define a base a 80 rpm (12 a 29,5 km/h) e girar mais rápido rende cada vez menos
+const vDe=r=>r>0?(12+2.5*(carga-1))*Math.pow(r/80,0.6):0;
 const ang=v=>G.a0+(Math.min(Math.max(v,0),G.max)/G.max)*(G.a1-G.a0);
 function pt(a,r=G.r){const t=a*Math.PI/180;return[G.cx+r*Math.cos(t),G.cy+r*Math.sin(t)];}
 function arc(a,b,r=G.r){const[x0,y0]=pt(a,r),[x1,y1]=pt(b,r);return`M${x0} ${y0} A${r} ${r} 0 ${b-a>180?1:0} 1 ${x1} ${y1}`;}
@@ -419,7 +422,7 @@ function drawGauge(){
     if(v%10===0){const[tx,ty]=pt(ang(v),G.r-48);ticks+=`<text x="${tx}" y="${ty}" fill="#5a6476" font-size="12" text-anchor="middle" dominant-baseline="middle" font-family="Inter">${v}</text>`;}}
   $('gauge').innerHTML=`
     <path d="${arc(G.a0,G.a1)}" stroke="#1c222d" stroke-width="18" fill="none" stroke-linecap="round"/>
-    <path d="${arc(ang(s.min*kmhPorRpm()),ang(s.max*kmhPorRpm()))}" style="stroke:var(--zone)" stroke-opacity=".4" stroke-width="18" fill="none"/>
+    <path d="${arc(ang(vDe(s.min)),ang(vDe(s.max)))}" style="stroke:var(--zone)" stroke-opacity=".4" stroke-width="18" fill="none"/>
     <path d="${arc(G.a0,Math.max(ang(speedKmh()),G.a0+0.1))}" style="stroke:${rpmColor()};filter:drop-shadow(0 0 8px ${rpmColor()})" stroke-width="18" fill="none" stroke-linecap="round"/>${ticks}`;
 }
 
@@ -511,7 +514,7 @@ function onCSC(e){
 function handleCrank(cr,ct){
   if(lastRevs!==null){
     const dR=(cr-lastRevs)&0xFFFF,dt=((ct-lastTime)&0xFFFF)/1024;
-    if(dR>0&&dt>0){const r=dR/dt*60; if(r<200){rpm=Math.round(r);lastRevAt=Date.now(); if(running&&!paused) revs+=dR;}}
+    if(dR>0&&dt>0){const r=dR/dt*60; if(r<250){rawRpm=r;rpm=Math.round(r*fCad);lastRevAt=Date.now(); if(running&&!paused) revs+=dR*fCad;}}
   }
   lastRevs=cr;lastTime=ct; renderLive();
 }
@@ -576,7 +579,7 @@ async function finish(){
   $('sumAct').textContent=`${act.nome} · ${rota.nome} · ${activeSec?Math.round(zoneSec/activeSec*100):0}% do tempo no alvo`;
   $('overlay').classList.add('show');
   const rec=activeSec<30?null:{inicio:startedAt.toISOString(),fim:new Date().toISOString(),duracao_ativa_seg:activeSec,
-    rpm_medio:+(rpmSum/activeSec).toFixed(1),rpm_max:rpmMax,voltas:revs,tempo_zona_seg:zoneSec,meta_min:Math.round(planned/60),
+    rpm_medio:+(rpmSum/activeSec).toFixed(1),rpm_max:rpmMax,voltas:Math.round(revs),tempo_zona_seg:zoneSec,meta_min:Math.round(planned/60),
     origem:demoTimer?'simulacao':'ergometrica',amostras:samples,atividade:act.nome,distancia_km:+dist.toFixed(3),
     vel_media_kmh:+(dist/(activeSec/3600)).toFixed(1),carga_media:+(cargaSum/activeSec).toFixed(1),pontos:points,rota:rota.nome};
   if(act.planIdx!=null&&activeSec>=planned*0.8){ planDone.add(act.planIdx); try{localStorage.setItem('pedal_plano',JSON.stringify([...planDone]));}catch(e){} }
@@ -682,14 +685,14 @@ document.querySelectorAll('#rate button').forEach(b=>b.onclick=()=>{
 $('sumClose').onclick=()=>{ $('overlay').classList.remove('show'); enviar(); };
 
 // ================= TELA =================
-const speedKmh=()=>rpm*kmhPorRpm();
+const speedKmh=()=>vDe(rpm);
 function fmt(s){s=Math.max(0,Math.round(s));const h=s/3600|0,m=(s%3600)/60|0,x=s%60;return(h?h+':'+String(m).padStart(2,'0'):m)+':'+String(x).padStart(2,'0');}
 function renderLive(){ const c=rpm?rpmColor():'var(--mut)'; $('speed').textContent=speedKmh().toFixed(1); $('speed').style.color=c;
   $('rpm').innerHTML=rpm+'<small>rpm</small>'; $('rpm').style.color=rpm?rpmColor():''; drawGauge(); }
 function renderAll(){
   renderLive();
   $('timer').textContent=fmt(activeSec); $('dist').innerHTML=dist.toFixed(2)+'<small>km</small>';
-  $('mini').textContent=`rpm médio ${activeSec?Math.round(rpmSum/activeSec):0} · ${activeSec?(dist/(activeSec/3600)).toFixed(1):'0.0'} km/h médio · ${revs.toLocaleString('pt-BR')} pedaladas`;
+  $('mini').textContent=`rpm médio ${activeSec?Math.round(rpmSum/activeSec):0} · ${activeSec?(dist/(activeSec/3600)).toFixed(1):'0.0'} km/h médio · ${Math.round(revs).toLocaleString('pt-BR')} pedaladas`;
   const s=alvo(), n=segs.filter(x=>x.seg<30000).length;
   $('targetTxt').textContent=`alvo ${s.min}–${s.max} rpm`; $('actName').textContent=act?.nome||'';
   if(running&&segs[segIdx]){
@@ -748,6 +751,26 @@ setInterval(()=>{
   autoCnt=pronto?autoCnt+1:0;
   if(autoCnt>=4){ autoCnt=0; startOrResume(); msg('Começou sozinho ao detectar o pedal. O tempo só corre enquanto você gira.'); }
 },1000);
+
+// calibração: o usuário toca a cada descida do pé direito e comparamos com o que o sensor informa
+function calibTxt(){ $('calibTxt').textContent=fCad===1?'Se o RPM parecer errado, pedale em ritmo constante e calibre.':`Leitura do sensor corrigida em ×${fCad.toFixed(2)}. Toque em calibrar para refazer.`; }
+$('calib').onclick=()=>{
+  const now=performance.now();
+  if(!taps){ if(!rawRpm||Date.now()-lastRevAt>2500){ $('calibTxt').textContent='Comece a pedalar com o sensor conectado e toque de novo.'; return; }
+    taps=[]; $('calib').textContent='Toque a cada descida do pé direito'; $('calib').classList.add('pri'); $('calibTxt').textContent='Faltam 10 toques. Mantenha o ritmo constante.'; return; }
+  taps.push({t:now,r:rawRpm});
+  if(taps.length<10){ $('calibTxt').textContent=`Faltam ${10-taps.length} toques.`; return; }
+  const real=9/((taps[9].t-taps[0].t)/60000), sensor=taps.reduce((a,x)=>a+x.r,0)/10, q=real/sensor; taps=null;
+  $('calib').textContent='Calibrar cadência'; $('calib').classList.remove('pri');
+  let aviso='';
+  if(q>0.88&&q<1.14){ fCad=1; aviso='O sensor está certo, não precisei corrigir.'; }
+  else if(q>0.44&&q<0.57){ fCad=0.5; aviso='O sensor estava contando em dobro. Corrigido.'; }
+  else if(q>0.2&&q<2){ fCad=+q.toFixed(2); aviso='Leitura fora do padrão, pode ser interferência do ímã da bike. Corrigi pela sua contagem; se variar muito, mude o sensor de posição no braço do pedal.'; }
+  else aviso='Não consegui calibrar, tente de novo com ritmo constante.';
+  try{localStorage.setItem('pedal_fcad',fCad);}catch(e){}
+  $('calibTxt').textContent=`Você: ${Math.round(real)} rpm · sensor: ${Math.round(sensor)} rpm. ${aviso}`;
+};
+calibTxt();
 
 function msg(t){$('msg').textContent=t;}
 setZone('livre'); renderCargas(); renderRotas(); renderMap(); selectPlano(proxPlano()); renderHabit(); initAuth();
