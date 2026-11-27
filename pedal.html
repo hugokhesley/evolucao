@@ -41,9 +41,10 @@ h3{margin:0 0 10px;font-size:12px;color:var(--mut);font-weight:700;letter-spacin
 .rpm{font-size:clamp(58px,7.4vw,92px);font-weight:900;line-height:.9;font-variant-numeric:tabular-nums;letter-spacing:-3px;transition:color .3s}
 .rpmlbl{color:var(--mut);font-size:13px;letter-spacing:3px;margin-top:6px}
 .target{margin-top:8px;font-size:13px;padding:4px 12px;border-radius:999px;background:color-mix(in srgb,var(--zone) 20%,transparent);color:var(--zone);font-weight:700}
-.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:6px}
+.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:6px}
+@media(max-width:560px){.metrics{grid-template-columns:repeat(2,1fr)}}
 .m{background:rgba(255,255,255,.02);border:1px solid var(--line);border-radius:16px;padding:14px 8px;text-align:center}
-.m b{display:block;font-size:clamp(26px,3.2vw,42px);font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:-1px}
+.m b{display:block;font-size:clamp(22px,2.6vw,34px);font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:-1px}
 .m span{font-size:12px;color:var(--mut)}
 .m small{font-size:14px;color:var(--mut);font-weight:600;margin-left:3px}
 
@@ -192,6 +193,7 @@ th{color:var(--mut);font-weight:500;font-size:11px}
         <div class="m"><b id="rpm">0<small>rpm</small></b><span>cadência</span></div>
         <div class="m"><b id="dist">0.00<small>km</small></b><span>distância estimada</span></div>
         <div class="m"><b id="timer">0:00</b><span>tempo pedalando</span></div>
+        <div class="m"><b id="bpm">—<small>bpm</small></b><span id="bpmLbl">batimentos</span></div>
       </div>
     </div>
 
@@ -237,6 +239,7 @@ th{color:var(--mut);font-weight:500;font-size:11px}
       <h3 style="margin-top:16px">CARGA NA GALLANT (gire o botão e marque aqui)</h3>
       <div class="cargas" id="cargas"></div>
       <div class="hint"><button class="btn" id="calib" style="padding:8px 12px;font-size:13px">Calibrar cadência</button> <span id="calibTxt"></span></div>
+      <div class="hint">Sua idade, para calcular as zonas de batimento: <input id="idade" type="number" min="10" max="99" style="width:64px;background:var(--panel);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:5px 8px;font-family:inherit"></div>
     </div>
   </div>
 
@@ -247,6 +250,7 @@ th{color:var(--mut);font-weight:500;font-size:11px}
       <div class="mapInfo"><span id="mapTxt"></span><span id="mapKm"></span></div>
       <div class="controls">
         <button class="btn pri" id="btnConnect">Conectar sensor</button>
+        <button class="btn" id="btnHr">❤ Conectar batimentos</button>
         <button class="btn go" id="btnStart" disabled>Iniciar</button>
         <button class="btn" id="btnPause" disabled>Pausar</button>
         <button class="btn stop" id="btnStop" disabled>Finalizar e salvar</button>
@@ -365,6 +369,8 @@ let streak=0,bestStreak=0,grace=0,level=1,points=0;
 let rota=ROTAS[0],mapLen=0,lastLeg=0;
 let planDone=new Set(),planView=0;
 let fCad=1,rawRpm=0,taps=null;
+let hrDev=null,bpm=0,bpmAt=0,bpmSum=0,bpmN=0,bpmMax=0,hiCnt=0,idade=0;
+try{ idade=+localStorage.getItem('pedal_idade')||0; }catch(e){}
 try{ const f=+localStorage.getItem('pedal_fcad'); if(f>0.2&&f<2) fCad=f; }catch(e){}
 let hist=[],pend=[],aguardando=false,enviando=false,armed=true,autoCnt=0,dias=new Set([0,2,4]);   // dias: 0=seg … 6=dom
 try{ pend=JSON.parse(localStorage.getItem('pedal_pend')||'[]'); }catch(e){}
@@ -530,7 +536,7 @@ function startOrResume(){
   if(!running){
     running=true; paused=false; startedAt=new Date(); segs=segs.filter(s=>s.seg<30000); planned=durSeg(segs);
     activeSec=zoneSec=rpmSum=rpmMax=revs=dist=cargaSum=0; samples=[]; segIdx=-1;
-    streak=bestStreak=grace=points=0; level=1; lastLeg=0;
+    streak=bestStreak=grace=points=0; level=1; lastLeg=0; bpmSum=bpmN=bpmMax=hiCnt=0;
     $('pickBox').classList.add('hide'); $('segBox').classList.remove('hide'); $('cursor').style.display='block';
     unlockAudio(); speak(`Vamos lá. ${act.nome.replace(/^Plano \d+\/\d+ · /,'')}.`);
   } else paused=false;
@@ -543,13 +549,15 @@ function pause(){ if(!running) return; paused=true; $('btnStart').disabled=false
 function onTick(){
   if(Date.now()-lastRevAt>2500&&rpm){rpm=0;renderLive();}
   if(!running||paused) return;
+  if(bpm&&Date.now()-bpmAt<6000){ bpmSum+=bpm; bpmN++; bpmMax=Math.max(bpmMax,bpm);
+    const m=fcMax(); if(m&&bpm>m*0.9){ if(++hiCnt===30) speak('Batimento alto. Alivia um pouco a carga e o giro.'); } else hiCnt=0; }
   if(rpm>0){
     activeSec++; rpmSum+=rpm; rpmMax=Math.max(rpmMax,rpm); cargaSum+=carga; dist+=speedKmh()/3600;
     const s=segs[segIdx], inZ=s&&rpm>=s.min&&rpm<=s.max;
     if(inZ){ zoneSec++; streak++; grace=0; bestStreak=Math.max(bestStreak,streak);
       const nl=Math.min(5,1+Math.floor(streak/20)); if(nl>level){ beep(660+nl*110,.12); if(nl===5) speak('Combo máximo!'); } level=nl; points+=level; }
     else if(++grace>4){ streak=0; level=1; }
-    if(activeSec%5===0){samples.push({t:activeSec,r:rpm,v:+speedKmh().toFixed(1),z:segIdx}); if(samples.length>2000) samples.shift();}
+    if(activeSec%5===0){samples.push({t:activeSec,r:rpm,v:+speedKmh().toFixed(1),z:segIdx,...(bpm?{b:bpm}:{})}); if(samples.length>2000) samples.shift();}
     checkSeg();
   } else if(++grace>4){ streak=0; level=1; }
   renderAll();
@@ -576,12 +584,12 @@ async function finish(){
   $('btnStart').disabled=!(device?.gatt?.connected||demoTimer); $('btnStart').textContent='Iniciar'; $('btnPause').disabled=true; $('btnStop').disabled=true;
   $('pickBox').classList.remove('hide'); $('segBox').classList.add('hide'); $('cursor').style.display='none'; setZone('livre');
   $('sumTime').textContent=fmt(activeSec); $('sumDist').textContent=dist.toFixed(2); $('sumRpm').textContent=activeSec?Math.round(rpmSum/activeSec):0; $('sumPts').textContent=points.toLocaleString('pt-BR');
-  $('sumAct').textContent=`${act.nome} · ${rota.nome} · ${activeSec?Math.round(zoneSec/activeSec*100):0}% do tempo no alvo`;
+  $('sumAct').textContent=`${act.nome} · ${rota.nome} · ${activeSec?Math.round(zoneSec/activeSec*100):0}% do tempo no alvo${bpmN?` · ${Math.round(bpmSum/bpmN)} bpm em média`:''}`;
   $('overlay').classList.add('show');
   const rec=activeSec<30?null:{inicio:startedAt.toISOString(),fim:new Date().toISOString(),duracao_ativa_seg:activeSec,
     rpm_medio:+(rpmSum/activeSec).toFixed(1),rpm_max:rpmMax,voltas:Math.round(revs),tempo_zona_seg:zoneSec,meta_min:Math.round(planned/60),
     origem:demoTimer?'simulacao':'ergometrica',amostras:samples,atividade:act.nome,distancia_km:+dist.toFixed(3),
-    vel_media_kmh:+(dist/(activeSec/3600)).toFixed(1),carga_media:+(cargaSum/activeSec).toFixed(1),pontos:points,rota:rota.nome};
+    vel_media_kmh:+(dist/(activeSec/3600)).toFixed(1),carga_media:+(cargaSum/activeSec).toFixed(1),pontos:points,rota:rota.nome,bpm_medio:bpmN?Math.round(bpmSum/bpmN):null,bpm_max:bpmMax||null};
   if(act.planIdx!=null&&activeSec>=planned*0.8){ planDone.add(act.planIdx); try{localStorage.setItem('pedal_plano',JSON.stringify([...planDone]));}catch(e){} }
   armed=false; $('sumTip').textContent=''; document.querySelectorAll('#rate button').forEach(b=>b.classList.remove('on'));
   const bs=rec&&rec.origem!=='simulacao'?conquistas(rec):[];
@@ -593,12 +601,13 @@ async function finish(){
 }
 
 // ================= SUPABASE =================
-const NOVAS=[[],['esforco'],['esforco','pontos','rota'],['esforco','pontos','rota','atividade','distancia_km','vel_media_kmh','carga_media']];
+const B=['bpm_medio','bpm_max'];
+const NOVAS=[[],B,[...B,'esforco'],[...B,'esforco','pontos','rota'],[...B,'esforco','pontos','rota','atividade','distancia_km','vel_media_kmh','carga_media']];
 async function insertSmart(rec){   // se a tabela ainda não tem as colunas novas, salva sem elas
   let error=null;
   for(const tira of NOVAS){ const r={...rec}; tira.forEach(k=>delete r[k]);
     ({error}=await sb.from('sessoes_pedal').insert(r));
-    if(!error) return {parcial:tira.length>1}; if(!/column|schema/i.test(error.message)) break; }
+    if(!error) return {parcial:tira.some(k=>rec[k]!=null)}; if(!/column|schema/i.test(error.message)) break; }
   return {error};
 }
 function persistPend(){try{localStorage.setItem('pedal_pend',JSON.stringify(pend));}catch(e){}}
@@ -746,6 +755,7 @@ $('demo').onclick=e=>{
 // começa sozinho quando detecta o pedal girando (menos atrito para começar)
 setInterval(()=>{
   if(!running&&rpm&&Date.now()-lastRevAt>2500){rpm=0;renderLive();}
+  if(bpm&&Date.now()-bpmAt>8000){bpm=0;renderBpm();}
   if(rpm===0) armed=true;
   const pronto=!running&&armed&&!$('overlay').classList.contains('show')&&(device?.gatt?.connected||demoTimer)&&rpm>=40;
   autoCnt=pronto?autoCnt+1:0;
@@ -771,6 +781,28 @@ $('calib').onclick=()=>{
   $('calibTxt').textContent=`Você: ${Math.round(real)} rpm · sensor: ${Math.round(sensor)} rpm. ${aviso}`;
 };
 calibTxt();
+
+// ================= BATIMENTOS (cinta Bluetooth ou HeartCast) =================
+const fcMax=()=>idade?220-idade:0;
+function zonaFc(){ const m=fcMax(); if(!m||!bpm) return null; const p=bpm/m;
+  return p<.6?[1,'var(--gray)']:p<.7?[2,'var(--blue)']:p<.8?[3,'var(--green)']:p<.9?[4,'var(--orange)']:[5,'var(--red)']; }
+function renderBpm(){ const z=zonaFc(); $('bpm').innerHTML=(bpm||'—')+'<small>bpm</small>'; $('bpm').style.color=z?z[1]:'';
+  $('bpmLbl').textContent=z?`zona ${z[0]} · ${Math.round(bpm/fcMax()*100)}% da máx.`:'batimentos'; }
+async function ligarHr(){
+  const svc=await (await hrDev.gatt.connect()).getPrimaryService('heart_rate');
+  const ch=await svc.getCharacteristic('heart_rate_measurement'); await ch.startNotifications();
+  ch.addEventListener('characteristicvaluechanged',e=>{const v=e.target.value; bpm=(v.getUint8(0)&1)?v.getUint16(1,true):v.getUint8(1); bpmAt=Date.now(); renderBpm();});
+  $('btnHr').textContent='❤ Batimentos conectados';
+}
+$('btnHr').onclick=async()=>{
+  if(!navigator.bluetooth){msg('Este navegador não tem Web Bluetooth.');return;}
+  try{ msg('Procurando batimentos… deixe o HeartCast ou a cinta transmitindo.');
+    hrDev=await navigator.bluetooth.requestDevice({filters:[{services:['heart_rate']}]});
+    hrDev.addEventListener('gattserverdisconnected',()=>{ bpm=0; renderBpm(); $('btnHr').textContent='❤ Conectar batimentos'; setTimeout(()=>ligarHr().catch(()=>{}),2000); });
+    await ligarHr(); msg('Batimentos conectados.');
+  }catch(err){msg('Não conectou os batimentos: '+err.message);}
+};
+$('idade').value=idade||''; $('idade').onchange=()=>{ idade=+$('idade').value||0; try{localStorage.setItem('pedal_idade',idade);}catch(e){} renderBpm(); };
 
 function msg(t){$('msg').textContent=t;}
 setZone('livre'); renderCargas(); renderRotas(); renderMap(); selectPlano(proxPlano()); renderHabit(); initAuth();
