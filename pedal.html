@@ -38,7 +38,7 @@ h3{margin:0 0 10px;font-size:12px;color:var(--mut);font-weight:700;letter-spacin
 .gaugeWrap{position:relative;max-width:440px;margin:0 auto}
 .gaugeWrap svg{width:100%;display:block}
 .gCenter{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding-top:8%}
-.rpm{font-size:clamp(76px,10vw,128px);font-weight:900;line-height:.9;font-variant-numeric:tabular-nums;letter-spacing:-4px;transition:color .3s}
+.rpm{font-size:clamp(58px,7.4vw,92px);font-weight:900;line-height:.9;font-variant-numeric:tabular-nums;letter-spacing:-3px;transition:color .3s}
 .rpmlbl{color:var(--mut);font-size:13px;letter-spacing:3px;margin-top:6px}
 .target{margin-top:8px;font-size:13px;padding:4px 12px;border-radius:999px;background:color-mix(in srgb,var(--zone) 20%,transparent);color:var(--zone);font-weight:700}
 .metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:6px}
@@ -183,13 +183,13 @@ th{color:var(--mut);font-weight:500;font-size:11px}
       <div class="gaugeWrap">
         <svg viewBox="0 0 400 330" id="gauge"></svg>
         <div class="gCenter">
-          <div class="rpm" id="rpm">0</div>
-          <div class="rpmlbl">RPM</div>
-          <div class="target" id="targetTxt">alvo 70–90</div>
+          <div class="rpm" id="speed">0.0</div>
+          <div class="rpmlbl">KM/H</div>
+          <div class="target" id="targetTxt">alvo 70–90 rpm</div>
         </div>
       </div>
       <div class="metrics">
-        <div class="m"><b id="speed">0.0<small>km/h</small></b><span>velocidade estimada</span></div>
+        <div class="m"><b id="rpm">0<small>rpm</small></b><span>cadência</span></div>
         <div class="m"><b id="dist">0.00<small>km</small></b><span>distância estimada</span></div>
         <div class="m"><b id="timer">0:00</b><span>tempo pedalando</span></div>
       </div>
@@ -403,10 +403,11 @@ function renderCargas(){
   $('cargas').innerHTML=[1,2,3,4,5,6,7,8].map(n=>`<button class="${n===carga?'on':''} ${n===sug?'sug':''}" data-n="${n}">${n}</button>`).join('');
   document.querySelectorAll('.cargas button').forEach(b=>b.onclick=()=>setCarga(+b.dataset.n));
 }
-function setCarga(n){ carga=n; renderCargas(); updateSpeed(); }
+function setCarga(n){ carga=n; renderCargas(); renderLive(); }
 
 // ================= VELOCÍMETRO =================
-const G={cx:200,cy:200,r:160,a0:-225,a1:45,max:130};
+const G={cx:200,cy:200,r:160,a0:-225,a1:45,max:45};   // escala do velocímetro em km/h
+const kmhPorRpm=()=>relacao(carga)*RODA_M*60/1000;
 const ang=v=>G.a0+(Math.min(Math.max(v,0),G.max)/G.max)*(G.a1-G.a0);
 function pt(a,r=G.r){const t=a*Math.PI/180;return[G.cx+r*Math.cos(t),G.cy+r*Math.sin(t)];}
 function arc(a,b,r=G.r){const[x0,y0]=pt(a,r),[x1,y1]=pt(b,r);return`M${x0} ${y0} A${r} ${r} 0 ${b-a>180?1:0} 1 ${x1} ${y1}`;}
@@ -414,12 +415,12 @@ const alvo=()=>segs[Math.max(segIdx,0)]||{min:70,max:90};
 function rpmColor(){ const s=alvo(); if(!rpm) return '#3a4352'; return rpm<s.min?'var(--orange)':rpm<=s.max?'var(--green)':'var(--red)'; }
 function drawGauge(){
   const s=alvo(); let ticks='';
-  for(let v=0;v<=G.max;v+=10){const[x0,y0]=pt(ang(v),G.r-22),[x1,y1]=pt(ang(v),G.r-(v%20?30:36));ticks+=`<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}" stroke="#3a4352" stroke-width="2"/>`;
-    if(v%20===0){const[tx,ty]=pt(ang(v),G.r-52);ticks+=`<text x="${tx}" y="${ty}" fill="#5a6476" font-size="12" text-anchor="middle" dominant-baseline="middle" font-family="Inter">${v}</text>`;}}
+  for(let v=0;v<=G.max;v+=5){const[x0,y0]=pt(ang(v),G.r-22),[x1,y1]=pt(ang(v),G.r-(v%10?30:36));ticks+=`<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}" stroke="#3a4352" stroke-width="2"/>`;
+    if(v%10===0){const[tx,ty]=pt(ang(v),G.r-48);ticks+=`<text x="${tx}" y="${ty}" fill="#5a6476" font-size="12" text-anchor="middle" dominant-baseline="middle" font-family="Inter">${v}</text>`;}}
   $('gauge').innerHTML=`
     <path d="${arc(G.a0,G.a1)}" stroke="#1c222d" stroke-width="18" fill="none" stroke-linecap="round"/>
-    <path d="${arc(ang(s.min),ang(s.max))}" style="stroke:var(--zone)" stroke-opacity=".4" stroke-width="18" fill="none"/>
-    <path d="${arc(G.a0,Math.max(ang(rpm),G.a0+0.1))}" style="stroke:${rpmColor()};filter:drop-shadow(0 0 8px ${rpmColor()})" stroke-width="18" fill="none" stroke-linecap="round"/>${ticks}`;
+    <path d="${arc(ang(s.min*kmhPorRpm()),ang(s.max*kmhPorRpm()))}" style="stroke:var(--zone)" stroke-opacity=".4" stroke-width="18" fill="none"/>
+    <path d="${arc(G.a0,Math.max(ang(speedKmh()),G.a0+0.1))}" style="stroke:${rpmColor()};filter:drop-shadow(0 0 8px ${rpmColor()})" stroke-width="18" fill="none" stroke-linecap="round"/>${ticks}`;
 }
 
 // ================= ANÉIS E COMBO =================
@@ -681,16 +682,16 @@ document.querySelectorAll('#rate button').forEach(b=>b.onclick=()=>{
 $('sumClose').onclick=()=>{ $('overlay').classList.remove('show'); enviar(); };
 
 // ================= TELA =================
-const speedKmh=()=>rpm*relacao(carga)*RODA_M*60/1000;
+const speedKmh=()=>rpm*kmhPorRpm();
 function fmt(s){s=Math.max(0,Math.round(s));const h=s/3600|0,m=(s%3600)/60|0,x=s%60;return(h?h+':'+String(m).padStart(2,'0'):m)+':'+String(x).padStart(2,'0');}
-function updateSpeed(){$('speed').innerHTML=speedKmh().toFixed(1)+'<small>km/h</small>';}
-function renderLive(){ $('rpm').textContent=rpm; $('rpm').style.color=rpm?rpmColor():'var(--mut)'; updateSpeed(); drawGauge(); }
+function renderLive(){ const c=rpm?rpmColor():'var(--mut)'; $('speed').textContent=speedKmh().toFixed(1); $('speed').style.color=c;
+  $('rpm').innerHTML=rpm+'<small>rpm</small>'; $('rpm').style.color=rpm?rpmColor():''; drawGauge(); }
 function renderAll(){
   renderLive();
   $('timer').textContent=fmt(activeSec); $('dist').innerHTML=dist.toFixed(2)+'<small>km</small>';
   $('mini').textContent=`rpm médio ${activeSec?Math.round(rpmSum/activeSec):0} · ${activeSec?(dist/(activeSec/3600)).toFixed(1):'0.0'} km/h médio · ${revs.toLocaleString('pt-BR')} pedaladas`;
   const s=alvo(), n=segs.filter(x=>x.seg<30000).length;
-  $('targetTxt').textContent=`alvo ${s.min}–${s.max}`; $('actName').textContent=act?.nome||'';
+  $('targetTxt').textContent=`alvo ${s.min}–${s.max} rpm`; $('actName').textContent=act?.nome||'';
   if(running&&segs[segIdx]){
     const[a,b]=segBounds(segIdx), extra=s.seg>30000;
     $('segName').textContent=s.nome; $('segSub').textContent=extra?'Pode finalizar quando quiser':`Etapa ${segIdx+1} de ${n}`;
