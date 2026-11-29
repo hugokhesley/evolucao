@@ -239,6 +239,7 @@ th{color:var(--mut);font-weight:500;font-size:11px}
       <h3 style="margin-top:16px">CARGA NA GALLANT (gire o botão e marque aqui)</h3>
       <div class="cargas" id="cargas"></div>
       <div class="hint"><button class="btn" id="calib" style="padding:8px 12px;font-size:13px">Calibrar cadência</button> <span id="calibTxt"></span></div>
+      <div class="hint"><label><input type="checkbox" id="avisoPe"> Avisar para levantar do selim por 20 s a cada 5 min (alivia a pressão e a dormência)</label></div>
       <div class="hint">Sua idade, para calcular as zonas de batimento: <input id="idade" type="number" min="10" max="99" style="width:64px;background:var(--panel);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:5px 8px;font-family:inherit"></div>
     </div>
   </div>
@@ -369,6 +370,8 @@ let streak=0,bestStreak=0,grace=0,level=1,points=0;
 let rota=ROTAS[0],mapLen=0,lastLeg=0;
 let planDone=new Set(),planView=0;
 let fCad=1,rawRpm=0,taps=null;
+let avisoPe=true,standLeft=0;   // aviso para levantar do selim a cada 5 min
+try{ avisoPe=localStorage.getItem('pedal_avisope')!=='0'; }catch(e){}
 let hrDev=null,bpm=0,bpmAt=0,bpmSum=0,bpmN=0,bpmMax=0,hiCnt=0,idade=0;
 try{ idade=+localStorage.getItem('pedal_idade')||0; }catch(e){}
 try{ const f=+localStorage.getItem('pedal_fcad'); if(f>0.2&&f<2) fCad=f; }catch(e){}
@@ -536,7 +539,7 @@ function startOrResume(){
   if(!running){
     running=true; paused=false; startedAt=new Date(); segs=segs.filter(s=>s.seg<30000); planned=durSeg(segs);
     activeSec=zoneSec=rpmSum=rpmMax=revs=dist=cargaSum=0; samples=[]; segIdx=-1;
-    streak=bestStreak=grace=points=0; level=1; lastLeg=0; bpmSum=bpmN=bpmMax=hiCnt=0;
+    streak=bestStreak=grace=points=0; level=1; lastLeg=0; bpmSum=bpmN=bpmMax=hiCnt=0; standLeft=0;
     $('pickBox').classList.add('hide'); $('segBox').classList.remove('hide'); $('cursor').style.display='block';
     unlockAudio(); speak(`Vamos lá. ${act.nome.replace(/^Plano \d+\/\d+ · /,'')}.`);
   } else paused=false;
@@ -551,12 +554,14 @@ function onTick(){
   if(!running||paused) return;
   if(bpm&&Date.now()-bpmAt<6000){ bpmSum+=bpm; bpmN++; bpmMax=Math.max(bpmMax,bpm);
     const m=fcMax(); if(m&&bpm>m*0.9){ if(++hiCnt===30) speak('Batimento alto. Alivia um pouco a carga e o giro.'); } else hiCnt=0; }
+  if(standLeft>0){ standLeft--; msg(standLeft?`🧍 Em pé, fora do selim: ${standLeft} s`:'Pode sentar. Próximo aviso em 5 minutos.'); if(!standLeft){ beep(784,.15); speak('Pode sentar.'); } }
   if(rpm>0){
-    activeSec++; rpmSum+=rpm; rpmMax=Math.max(rpmMax,rpm); cargaSum+=carga; dist+=speedKmh()/3600;
+    activeSec++;
+    if(avisoPe&&activeSec%300===0&&Math.abs(planned-activeSec)>30){ standLeft=20; beep(523,.15); speak('Hora de levantar do selim por vinte segundos.'); } rpmSum+=rpm; rpmMax=Math.max(rpmMax,rpm); cargaSum+=carga; dist+=speedKmh()/3600;
     const s=segs[segIdx], inZ=s&&rpm>=s.min&&rpm<=s.max;
     if(inZ){ zoneSec++; streak++; grace=0; bestStreak=Math.max(bestStreak,streak);
       const nl=Math.min(5,1+Math.floor(streak/20)); if(nl>level){ beep(660+nl*110,.12); if(nl===5) speak('Combo máximo!'); } level=nl; points+=level; }
-    else if(++grace>4){ streak=0; level=1; }
+    else if(!standLeft&&++grace>4){ streak=0; level=1; }   // em pé não quebra o combo
     if(activeSec%5===0){samples.push({t:activeSec,r:rpm,v:+speedKmh().toFixed(1),z:segIdx,...(bpm?{b:bpm}:{})}); if(samples.length>2000) samples.shift();}
     checkSeg();
   } else if(++grace>4){ streak=0; level=1; }
@@ -802,6 +807,7 @@ $('btnHr').onclick=async()=>{
     await ligarHr(); msg('Batimentos conectados.');
   }catch(err){msg('Não conectou os batimentos: '+err.message);}
 };
+$('avisoPe').checked=avisoPe; $('avisoPe').onchange=()=>{ avisoPe=$('avisoPe').checked; try{localStorage.setItem('pedal_avisope',avisoPe?'1':'0');}catch(e){} };
 $('idade').value=idade||''; $('idade').onchange=()=>{ idade=+$('idade').value||0; try{localStorage.setItem('pedal_idade',idade);}catch(e){} renderBpm(); };
 
 function msg(t){$('msg').textContent=t;}
